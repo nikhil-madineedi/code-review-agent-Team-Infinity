@@ -34,9 +34,6 @@ export default function ReviewHistoryPage({ selectedReviewId, onSelectReviewId }
     try {
       const detail = await fetchReviewDetail(reviewId);
       setSelectedReview(detail);
-      if (onSelectReviewId) {
-        onSelectReviewId(reviewId);
-      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -73,7 +70,14 @@ export default function ReviewHistoryPage({ selectedReviewId, onSelectReviewId }
       return;
     }
     let cancelled = false;
-    fetchReviewDetail(selectedReviewId)
+    Promise.resolve()
+      .then(() => {
+        if (!cancelled) {
+          setDetailLoading(true);
+          setError(null);
+        }
+        return fetchReviewDetail(selectedReviewId);
+      })
       .then((detail) => {
         if (!cancelled) {
           setSelectedReview(detail);
@@ -83,6 +87,11 @@ export default function ReviewHistoryPage({ selectedReviewId, onSelectReviewId }
       .catch((err) => {
         if (!cancelled) {
           setError(err.message);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setDetailLoading(false);
         }
       });
     return () => {

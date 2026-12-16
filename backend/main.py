@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 import database
 from feedback import process_developer_feedback
 from hindsight_memory import HindsightMemoryService, build_bank_id
-from reviewer import analyze_code_with_groq, get_groq_model, is_groq_configured
+from reviewer import GroqServiceError, analyze_code_with_groq, get_groq_model, is_groq_configured
 from schemas import (
     DashboardStatsResponse,
     FeedbackCreateRequest,
@@ -135,10 +135,13 @@ async def submit_code_review(payload: ReviewCreateRequest) -> ReviewDetailRespon
             retrieved_memories=retrieved_memories,
             reflection_summary=reflection_summary,
         )
-    except RuntimeError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except GroqServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Unexpected review error: {exc}") from exc
+        raise HTTPException(
+            status_code=500,
+            detail="Unexpected error while processing code review.",
+        ) from exc
 
     issues_dicts = [issue.model_dump() for issue in ai_result.issues]
     review_id = database.create_review(

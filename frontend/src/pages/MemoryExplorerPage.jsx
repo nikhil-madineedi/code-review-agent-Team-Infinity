@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fetchMemories, searchMemoriesSemantic } from '../services/api';
 
 function formatDate(isoStr) {
@@ -7,6 +7,7 @@ function formatDate(isoStr) {
 }
 
 export default function MemoryExplorerPage({ defaultProjectName, onProjectNameChange }) {
+  const initialProjectRef = useRef((defaultProjectName || 'default').trim() || 'default');
   const [projectName, setProjectName] = useState(defaultProjectName || 'default');
   const [searchQuery, setSearchQuery] = useState('');
   const [memoryType, setMemoryType] = useState('');
@@ -36,9 +37,8 @@ export default function MemoryExplorerPage({ defaultProjectName, onProjectNameCh
 
   useEffect(() => {
     let cancelled = false;
-    const clean = (defaultProjectName || 'default').trim() || 'default';
     fetchMemories({
-      projectName: clean,
+      projectName: initialProjectRef.current,
       includeReflection: true,
     })
       .then((res) => {
@@ -60,7 +60,7 @@ export default function MemoryExplorerPage({ defaultProjectName, onProjectNameCh
     return () => {
       cancelled = true;
     };
-  }, [defaultProjectName]);
+  }, []);
 
   async function handleSemanticSearch(e) {
     e.preventDefault();

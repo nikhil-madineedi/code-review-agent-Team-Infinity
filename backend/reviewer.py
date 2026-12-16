@@ -1,11 +1,30 @@
 import json
 import os
 from typing import Any, Optional
-from groq import AsyncGroq
+from groq import (
+    APIConnectionError,
+    APIError,
+    APIStatusError,
+    APITimeoutError,
+    AsyncGroq,
+    AuthenticationError,
+    BadRequestError,
+    NotFoundError,
+    PermissionDeniedError,
+    RateLimitError,
+    UnprocessableEntityError,
+)
 from schemas import AIReviewPayload
 
 
 DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
+
+
+class GroqServiceError(Exception):
+    def __init__(self, message: str, status_code: int = 502) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
 
 
 def get_groq_model() -> str:
@@ -60,7 +79,7 @@ async def analyze_code_with_groq(
 ) -> AIReviewPayload:
     api_key = os.getenv("GROQ_API_KEY", "").strip()
     if not api_key:
-        raise RuntimeError("GROQ_API_KEY is not configured in backend/.env.")
+        raise GroqServiceError("GROQ_API_KEY is not configured in backend/.env.", status_code=502)
 
     model_name = get_groq_model()
     memory_block = _build_memory_context_block(retrieved_memories, reflection_summary)
@@ -112,7 +131,7 @@ async def analyze_code_with_groq(
         f"```{language.lower()}\n{numbered_lines}\n```"
     )
 
-    client = AsyncGroq(api_key=api_key)
+    client = AsyncGroq(api_key=api_key, timeout=45.0)
     try:
         completion = await client.chat.completions.create(
             model=model_name,
@@ -123,16 +142,62 @@ async def analyze_code_with_groq(
             temperature=0.2,
             response_format={"type": "json_object"},
         )
+    except AuthenticationError as exc:
+        raise GroqServiceError(
+            "Groq API authentication failed. Check GROQ_API_KEY in backend/.env.",
+            status_code=502,
+        ) from exc
+    except PermissionDeniedError as exc:
+        raise GroqServiceError(
+            "Groq API access denied. Verify your GROQ_API_KEY permissions.",
+            status_code=502,
+        ) from exc
+    except RateLimitError as exc:
+        raise GroqServiceError(
+            "Groq API rate limit reached. Please wait a moment and try again.",
+            status_code=429,
+        ) from exc
+    except (NotFoundError, BadRequestError, UnprocessableEntityError) as exc:
+        raise GroqServiceError(
+            f"Invalid Groq model or request configuration for model '{model_name}'. Check GROQ_MODEL in backend/.env.",
+            status_code=400,
+        ) from exc
+    except APITimeoutError as exc:
+        raise GroqServiceError(
+            "Groq API request timed out. Please try again.",
+            status_code=504,
+        ) from exc
+    except APIConnectionError as exc:
+        raise GroqServiceError(
+            "Unable to connect to the Groq API. Check your network connection.",
+            status_code=502,
+        ) from exc
+    except APIStatusError as exc:
+        raise GroqServiceError(
+            f"Groq API returned status {exc.status_code}. Please try again.",
+            status_code=502,
+        ) from exc
+    except APIError as exc:
+        raise GroqServiceError(
+            "Groq API encountered an unexpected error.",
+            status_code=502,
+        ) from exc
     finally:
         await client.close()
 
+    if not completion.choices:
+        raise GroqServiceError("Groq returned no completion choices.", status_code=502)
+
     raw_content = completion.choices[0].message.content or ""
     if not raw_content.strip():
-        raise RuntimeError("Groq returned an empty response.")
+        raise GroqServiceError("Groq returned an empty response.", status_code=502)
 
     json_text = _extract_json_object(raw_content)
     try:
         parsed_data = json.loads(json_text)
         return AIReviewPayload.model_validate(parsed_data)
     except Exception as exc:
-        raise RuntimeError(f"Failed to validate structured review JSON from Groq: {exc}") from exc
+        raise GroqServiceError(
+            "Groq response did not match the expected structured review JSON format.",
+            status_code=502,
+        ) from exc

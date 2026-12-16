@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createStandard, fetchStandards, updateStandard } from '../services/api';
 
 const EXAMPLE_RULES = [
@@ -11,6 +11,7 @@ const EXAMPLE_RULES = [
 ];
 
 export default function TeamStandardsPage({ defaultProjectName, onProjectNameChange }) {
+  const initialProjectRef = useRef((defaultProjectName || 'default').trim() || 'default');
   const [projectName, setProjectName] = useState(defaultProjectName || 'default');
   const [category, setCategory] = useState('General');
   const [ruleText, setRuleText] = useState('');
@@ -39,8 +40,7 @@ export default function TeamStandardsPage({ defaultProjectName, onProjectNameCha
 
   useEffect(() => {
     let cancelled = false;
-    const clean = (defaultProjectName || 'default').trim() || 'default';
-    fetchStandards(clean)
+    fetchStandards(initialProjectRef.current)
       .then((data) => {
         if (!cancelled) {
           setStandardsData(data);
@@ -60,7 +60,7 @@ export default function TeamStandardsPage({ defaultProjectName, onProjectNameCha
     return () => {
       cancelled = true;
     };
-  }, [defaultProjectName]);
+  }, []);
 
   async function handleAddStandard(e) {
     e.preventDefault();

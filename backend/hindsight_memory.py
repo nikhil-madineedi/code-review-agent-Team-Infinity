@@ -19,6 +19,27 @@ def build_bank_id(project_name: str) -> str:
     return f"codemind-{slug}"
 
 
+def _extract_recall_score(scores: Any) -> Optional[float]:
+    if scores is None:
+        return None
+    final_score = getattr(scores, "final", None)
+    if isinstance(final_score, (int, float)):
+        return float(final_score)
+    if isinstance(scores, dict):
+        numeric_scores = [v for v in scores.values() if isinstance(v, (int, float))]
+        if numeric_scores:
+            return float(max(numeric_scores))
+    return None
+
+
+def _sanitize_error(exc: Exception) -> str:
+    message = str(exc).strip()
+    if not message:
+        return exc.__class__.__name__
+    first_line = message.splitlines()[0]
+    return first_line[:300]
+
+
 def _derive_reason_useful(
     context: Optional[str],
     tags: list[str],
@@ -78,7 +99,7 @@ class HindsightMemoryService:
                 "configured": True,
                 "connected": False,
                 "version": None,
-                "error": str(exc),
+                "error": _sanitize_error(exc),
             }
         finally:
             await client.aclose()
@@ -138,7 +159,7 @@ class HindsightMemoryService:
             return {
                 "saved": False,
                 "bank_id": bank_id,
-                "error": str(exc),
+                "error": _sanitize_error(exc),
             }
         finally:
             await client.aclose()
@@ -176,17 +197,13 @@ class HindsightMemoryService:
             )
             memories: list[dict[str, Any]] = []
             for item in recall_resp.results:
-                score_val = None
-                if item.scores and isinstance(item.scores, dict):
-                    numeric_scores = [v for v in item.scores.values() if isinstance(v, (int, float))]
-                    if numeric_scores:
-                        score_val = float(max(numeric_scores))
+                score_val = _extract_recall_score(item.scores)
                 tags = list(item.tags or [])
                 memory_type = item.type or "experience"
                 memories.append(
                     {
                         "id": item.id,
-                        "text": item.text,
+                        "text": item.text or "",
                         "memory_type": memory_type,
                         "context": item.context,
                         "tags": tags,
@@ -227,7 +244,7 @@ class HindsightMemoryService:
                 "bank_id": bank_id,
                 "memories": [],
                 "reflection": None,
-                "error": str(exc),
+                "error": _sanitize_error(exc),
             }
         finally:
             await client.aclose()
@@ -264,12 +281,12 @@ class HindsightMemoryService:
             memories: list[dict[str, Any]] = []
             for item in resp.items:
                 item_tags = list(item.tags or [])
-                item_type = item.type or "experience"
-                created_at = item.var_date.isoformat() if item.var_date else None
+                item_type = item.fact_type or "experience"
+                created_at = item.var_date if isinstance(item.var_date, str) and item.var_date else None
                 memories.append(
                     {
                         "id": item.id,
-                        "text": item.text,
+                        "text": item.text or "",
                         "memory_type": item_type,
                         "context": item.context,
                         "tags": item_tags,
@@ -308,7 +325,7 @@ class HindsightMemoryService:
                 "total": 0,
                 "memories": [],
                 "reflection": None,
-                "error": str(exc),
+                "error": _sanitize_error(exc),
             }
         finally:
             await client.aclose()
@@ -339,17 +356,13 @@ class HindsightMemoryService:
             )
             memories: list[dict[str, Any]] = []
             for item in resp.results:
-                score_val = None
-                if item.scores and isinstance(item.scores, dict):
-                    numeric_scores = [v for v in item.scores.values() if isinstance(v, (int, float))]
-                    if numeric_scores:
-                        score_val = float(max(numeric_scores))
+                score_val = _extract_recall_score(item.scores)
                 item_tags = list(item.tags or [])
                 item_type = item.type or "experience"
                 memories.append(
                     {
                         "id": item.id,
-                        "text": item.text,
+                        "text": item.text or "",
                         "memory_type": item_type,
                         "context": item.context,
                         "tags": item_tags,
@@ -373,7 +386,7 @@ class HindsightMemoryService:
                 "total": 0,
                 "memories": [],
                 "reflection": None,
-                "error": str(exc),
+                "error": _sanitize_error(exc),
             }
         finally:
             await client.aclose()
@@ -409,7 +422,7 @@ class HindsightMemoryService:
             return {
                 "available": False,
                 "count": None,
-                "error": str(exc),
+                "error": _sanitize_error(exc),
             }
         finally:
             await client.aclose()
