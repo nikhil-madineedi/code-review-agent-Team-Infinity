@@ -6,11 +6,13 @@ function formatDate(isoStr) {
   return new Date(isoStr).toLocaleString();
 }
 
+// Overview page showing review counts, Hindsight memory totals, recent reviews, and learning steps.
 export default function DashboardPage({ onNavigate, onOpenReview }) {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  // Load dashboard metrics once when the Dashboard mounts.
   useEffect(() => {
     let cancelled = false;
     fetchDashboard()
@@ -57,6 +59,7 @@ export default function DashboardPage({ onNavigate, onOpenReview }) {
         </div>
       )}
 
+      {/* Top metric cards */}
       <div className="stats-grid">
         <div className="stat-card">
           <div className="stat-label">Total Code Reviews</div>
@@ -88,6 +91,7 @@ export default function DashboardPage({ onNavigate, onOpenReview }) {
       </div>
 
       <div className="two-col-grid">
+        {/* Recent reviews table (clickable rows open Review History) */}
         <div className="card">
           <div className="issue-header">
             <h2 className="card-title" style={{ marginBottom: 0 }}>
@@ -146,6 +150,7 @@ export default function DashboardPage({ onNavigate, onOpenReview }) {
           )}
         </div>
 
+        {/* Short explanation of the Hindsight learning loop */}
         <div className="card">
           <h2 className="card-title">How CodeMind AI Learns</h2>
           <div className="learning-steps">

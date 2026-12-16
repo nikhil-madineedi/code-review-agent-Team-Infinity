@@ -1,6 +1,41 @@
+"""Developer feedback processing and Hindsight memory retention logic."""
+
 from typing import Any
 import database
 from hindsight_memory import HindsightMemoryService
+
+
+ACTION_METADATA = {
+    "Reject": {
+        "context": "developer-feedback-rejected",
+        "tag": "rejected",
+        "guidance": (
+            "Do not repeat unwanted suggestions like this in future {language} reviews "
+            "when they conflict with this stated preference."
+        ),
+    },
+    "Accept": {
+        "context": "developer-feedback-accepted",
+        "tag": "accepted",
+        "guidance": "Developer confirmed this finding is useful for this codebase.",
+    },
+    "Not relevant": {
+        "context": "developer-feedback-not-relevant",
+        "tag": "not-relevant",
+        "guidance": (
+            "Treat this as situational feedback rather than a permanent rule "
+            "unless repeated across reviews."
+        ),
+    },
+    "Already handled": {
+        "context": "developer-feedback-already-handled",
+        "tag": "already-handled",
+        "guidance": (
+            "Check whether existing team tooling or architecture already addresses "
+            "this before flagging."
+        ),
+    },
+}
 
 
 def _build_feedback_memory_content(
@@ -11,55 +46,33 @@ def _build_feedback_memory_content(
     explanation: str,
     prior_count: int,
 ) -> tuple[str, str, list[str]]:
+    """Build the natural-language memory text, context, and tags for a feedback action."""
     title = issue.get("title", "Code Review Finding")
     category = issue.get("category", "Code Quality")
     severity = issue.get("severity", "Medium")
     clean_explanation = explanation.strip() or "No additional developer explanation provided."
     lang_tag = language.lower().replace("+", "plus")
 
-    if action == "Reject":
-        content = (
-            f"Team preference for project '{project_name}' ({language}): Developer REJECTED "
-            f"review suggestion '{title}' (category: {category}, severity: {severity}). "
-            f"Developer explanation: {clean_explanation}. "
-            f"Do not repeat unwanted suggestions like this in future {language} reviews when "
-            f"they conflict with this stated preference."
-        )
-        context = "developer-feedback-rejected"
-        tags = ["feedback", "rejected", "preference", lang_tag]
-    elif action == "Accept":
-        frequency_note = (
-            "This issue has been accepted multiple times and represents a recurring coding mistake to watch for."
-            if prior_count >= 1
-            else "Developer confirmed this finding is useful for this codebase."
-        )
-        content = (
-            f"Accepted code review feedback for project '{project_name}' ({language}): "
-            f"Developer ACCEPTED suggestion '{title}' (category: {category}, severity: {severity}). "
-            f"Developer note: {clean_explanation}. {frequency_note}"
-        )
-        context = "developer-feedback-accepted"
-        tags = ["feedback", "accepted", lang_tag]
-    elif action == "Not relevant":
-        content = (
-            f"Contextual feedback for project '{project_name}' ({language}): "
-            f"Developer marked '{title}' as NOT RELEVANT in this specific context. "
-            f"Explanation: {clean_explanation}. "
-            f"Treat this as situational feedback rather than a permanent rule unless repeated across reviews."
-        )
-        context = "developer-feedback-not-relevant"
-        tags = ["feedback", "not-relevant", lang_tag]
-    else:
-        content = (
-            f"Handled convention for project '{project_name}' ({language}): "
-            f"Developer marked '{title}' as ALREADY HANDLED. "
-            f"Explanation: {clean_explanation}. "
-            f"Check whether existing team tooling or architecture already addresses this before flagging."
-        )
-        context = "developer-feedback-already-handled"
-        tags = ["feedback", "already-handled", lang_tag]
+    meta = ACTION_METADATA.get(action, ACTION_METADATA["Already handled"])
+    guidance = meta["guidance"].format(language=language)
 
-    return content, context, tags
+    # Upgrade repeated Accept feedback so Hindsight learns recurring team mistakes.
+    if action == "Accept" and prior_count >= 1:
+        guidance = (
+            "This issue has been accepted multiple times and represents a recurring "
+            "coding mistake to watch for."
+        )
+
+    content = (
+        f"Feedback for project '{project_name}' ({language}): Developer marked "
+        f"review suggestion '{title}' (category: {category}, severity: {severity}) as {action.upper()}. "
+        f"Developer explanation: {clean_explanation}. {guidance}"
+    )
+    tags = ["feedback", meta["tag"], lang_tag]
+    if action == "Reject":
+        tags.append("preference")
+
+    return content, meta["context"], tags
 
 
 async def process_developer_feedback(
@@ -69,6 +82,7 @@ async def process_developer_feedback(
     explanation: str,
     memory_service: HindsightMemoryService,
 ) -> dict[str, Any]:
+    """Validate an issue index, retain the feedback in Hindsight, and log it in SQLite."""
     review = database.get_review_by_id(review_id)
     if review is None:
         raise LookupError(f"Review {review_id} not found.")
@@ -105,6 +119,7 @@ async def process_developer_feedback(
         },
     )
 
+    # If the same mistake was accepted in an earlier review too, retain an explicit recurring-mistake note.
     repeated_pattern_retained = False
     if retain_result["saved"] and action == "Accept" and prior_count >= 1:
         pattern_content = (

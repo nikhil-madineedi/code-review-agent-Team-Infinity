@@ -1,5 +1,7 @@
+// Base URL for API calls. Empty string uses Vite's dev proxy (/api -> http://127.0.0.1:8000).
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 
+// Shared Fetch API helper that sends JSON and turns HTTP errors into readable Error messages.
 async function request(path, options = {}) {
   const response = await fetch(`${API_BASE}${path}`, {
     headers: {

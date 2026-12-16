@@ -1,3 +1,5 @@
+"""FastAPI entry point and HTTP routes for CodeMind AI."""
+
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
@@ -26,11 +28,13 @@ from schemas import (
 )
 
 
+# Load environment variables from backend/.env if the file exists.
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    """Initialize SQLite tables automatically when the FastAPI server starts."""
     database.init_db()
     yield
 
@@ -42,6 +46,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Allow local Vite development servers to call this API directly if needed.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -56,8 +61,13 @@ app.add_middleware(
 memory_service = HindsightMemoryService()
 
 
+# ---------------------------------------------------------------------------
+# Health & Dashboard Endpoints
+# ---------------------------------------------------------------------------
+
 @app.get("/api/health", response_model=HealthResponse)
 async def health_check() -> HealthResponse:
+    """Check SQLite, Groq API key presence, and live Hindsight connectivity."""
     db_status = "ok"
     try:
         conn = database.get_connection()
@@ -81,6 +91,7 @@ async def health_check() -> HealthResponse:
 
 @app.get("/api/dashboard", response_model=DashboardStatsResponse)
 async def get_dashboard(project_name: Optional[str] = Query(default=None)) -> DashboardStatsResponse:
+    """Return review counts, recent reviews, and live Hindsight memory totals."""
     metrics = database.get_dashboard_metrics()
     recent_rows = database.list_reviews(project_name=project_name, limit=8)
     recent_reviews = [ReviewHistoryItem(**item) for item in recent_rows]
@@ -102,14 +113,20 @@ async def get_dashboard(project_name: Optional[str] = Query(default=None)) -> Da
     )
 
 
+# ---------------------------------------------------------------------------
+# Code Review, History & Developer Feedback Endpoints
+# ---------------------------------------------------------------------------
+
 @app.post("/api/reviews", response_model=ReviewDetailResponse)
 async def submit_code_review(payload: ReviewCreateRequest) -> ReviewDetailResponse:
+    """Run a personalized code review: Recall/Reflect from Hindsight -> Groq -> SQLite."""
     project_name = payload.project_name.strip()
     if not project_name:
         raise HTTPException(status_code=400, detail="Project or team name is required.")
     if not payload.code.strip():
         raise HTTPException(status_code=400, detail="Code content cannot be empty.")
 
+    # Step 1: Retrieve relevant team memories and reflection from Hindsight.
     memory_context = await memory_service.recall_and_reflect_for_review(
         project_name=project_name,
         language=payload.language,
@@ -120,13 +137,11 @@ async def submit_code_review(payload: ReviewCreateRequest) -> ReviewDetailRespon
     reflection_summary = memory_context["reflection"]
     bank_id = memory_context["bank_id"]
 
-    if memory_context["available"]:
-        memory_status = "connected"
-        memory_warning = None
-    else:
-        memory_status = "degraded"
-        memory_warning = memory_context["error"]
+    # If Hindsight is unreachable, continue in degraded mode and warn the frontend.
+    memory_status = "connected" if memory_context["available"] else "degraded"
+    memory_warning = None if memory_context["available"] else memory_context["error"]
 
+    # Step 2: Send code and retrieved memories to Groq for structured analysis.
     try:
         ai_result = await analyze_code_with_groq(
             project_name=project_name,
@@ -143,6 +158,7 @@ async def submit_code_review(payload: ReviewCreateRequest) -> ReviewDetailRespon
             detail="Unexpected error while processing code review.",
         ) from exc
 
+    # Step 3: Save review results in SQLite so they appear in Review History.
     issues_dicts = [issue.model_dump() for issue in ai_result.issues]
     review_id = database.create_review(
         project_name=project_name,
@@ -169,12 +185,14 @@ async def get_review_history(
     project_name: Optional[str] = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
 ) -> list[ReviewHistoryItem]:
+    """List past reviews stored in SQLite."""
     rows = database.list_reviews(project_name=project_name, limit=limit)
     return [ReviewHistoryItem(**row) for row in rows]
 
 
 @app.get("/api/reviews/{review_id}", response_model=ReviewDetailResponse)
 async def get_single_review(review_id: int) -> ReviewDetailResponse:
+    """Fetch full details for a single past review."""
     review = database.get_review_by_id(review_id)
     if review is None:
         raise HTTPException(status_code=404, detail=f"Review {review_id} not found.")
@@ -183,6 +201,7 @@ async def get_single_review(review_id: int) -> ReviewDetailResponse:
 
 @app.post("/api/reviews/{review_id}/feedback", response_model=FeedbackCreateResponse)
 async def submit_feedback(review_id: int, payload: FeedbackCreateRequest) -> FeedbackCreateResponse:
+    """Save developer feedback for an issue and retain it in Hindsight."""
     try:
         result = await process_developer_feedback(
             review_id=review_id,
@@ -198,8 +217,13 @@ async def submit_feedback(review_id: int, payload: FeedbackCreateRequest) -> Fee
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+# ---------------------------------------------------------------------------
+# Team Coding Standards Endpoints
+# ---------------------------------------------------------------------------
+
 @app.get("/api/standards", response_model=StandardsListResponse)
 async def get_team_standards(project_name: str = Query(default="default")) -> StandardsListResponse:
+    """Return local standard records and Hindsight memories tagged as coding standards."""
     clean_project = project_name.strip() or "default"
     bank_id = build_bank_id(clean_project)
     local_standards = [
@@ -222,6 +246,7 @@ async def get_team_standards(project_name: str = Query(default="default")) -> St
 
 @app.post("/api/standards", response_model=StandardRecord)
 async def add_team_standard(payload: StandardCreateRequest) -> StandardRecord:
+    """Retain a new team coding standard in Hindsight and record it in SQLite."""
     clean_project = payload.project_name.strip() or "default"
     clean_category = payload.category.strip() or "General"
     clean_rule = payload.rule_text.strip()
@@ -254,6 +279,7 @@ async def update_team_standard(
     standard_id: int,
     payload: StandardUpdateRequest,
 ) -> StandardRecord:
+    """Update an existing team coding standard and retain the revised rule in Hindsight."""
     existing_list = database.list_standards()
     target = next((s for s in existing_list if s["id"] == standard_id), None)
     if target is None:
@@ -287,6 +313,10 @@ async def update_team_standard(
     return StandardRecord(**updated)
 
 
+# ---------------------------------------------------------------------------
+# Memory Explorer Endpoints
+# ---------------------------------------------------------------------------
+
 @app.get("/api/memories", response_model=MemoryExplorerResponse)
 async def get_memories(
     project_name: str = Query(default="default"),
@@ -295,6 +325,7 @@ async def get_memories(
     include_reflection: bool = Query(default=True),
     limit: int = Query(default=100, ge=1, le=200),
 ) -> MemoryExplorerResponse:
+    """List memories stored in Hindsight for a project, optionally with a reflection summary."""
     clean_project = project_name.strip() or "default"
     result = await memory_service.list_memories(
         project_name=clean_project,
@@ -316,6 +347,7 @@ async def get_memories(
 
 @app.post("/api/memories/search", response_model=MemoryExplorerResponse)
 async def search_memories(payload: MemorySearchRequest) -> MemoryExplorerResponse:
+    """Run semantic search (Hindsight Recall) across a project's memory bank."""
     clean_project = payload.project_name.strip() or "default"
     result = await memory_service.semantic_search_memories(
         project_name=clean_project,

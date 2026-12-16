@@ -1,3 +1,9 @@
+"""Lightweight SQLite storage for review history, feedback logs, and standards records.
+
+Note: SQLite only stores application records and history for the UI.
+Long-term agent memory (Recall, Retain, Reflect) lives in Hindsight Cloud.
+"""
+
 import json
 import os
 import sqlite3
@@ -7,6 +13,7 @@ from typing import Any, Optional
 
 
 def get_db_path() -> str:
+    """Resolve the SQLite file path from DATABASE_URL."""
     database_url = os.getenv("DATABASE_URL", "sqlite:///./code_review.db").strip()
     if database_url.startswith("sqlite:///"):
         raw_path = database_url[len("sqlite:///"):]
@@ -18,14 +25,15 @@ def get_db_path() -> str:
 
 
 def get_connection() -> sqlite3.Connection:
-    db_path = get_db_path()
-    conn = sqlite3.connect(db_path)
+    """Open a SQLite connection with dictionary-style row access and foreign keys enabled."""
+    conn = sqlite3.connect(get_db_path())
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
 def init_db() -> None:
+    """Create application tables if they do not already exist."""
     conn = get_connection()
     try:
         conn.executescript(
@@ -79,7 +87,38 @@ def init_db() -> None:
 
 
 def utc_now_iso() -> str:
+    """Return the current UTC timestamp in ISO-8601 format."""
     return datetime.now(timezone.utc).isoformat()
+
+
+def _row_to_feedback(row: sqlite3.Row) -> dict[str, Any]:
+    """Convert a SQLite feedback row into a plain dictionary."""
+    return {
+        "id": row["id"],
+        "review_id": row["review_id"],
+        "issue_index": row["issue_index"],
+        "issue_title": row["issue_title"],
+        "action": row["action"],
+        "explanation": row["explanation"],
+        "memory_saved": bool(row["memory_saved"]),
+        "memory_error": row["memory_error"],
+        "created_at": row["created_at"],
+    }
+
+
+def _row_to_standard(row: sqlite3.Row) -> dict[str, Any]:
+    """Convert a SQLite standard row into a plain dictionary."""
+    return {
+        "id": row["id"],
+        "project_name": row["project_name"],
+        "bank_id": row["bank_id"],
+        "category": row["category"],
+        "rule_text": row["rule_text"],
+        "memory_saved": bool(row["memory_saved"]),
+        "memory_error": row["memory_error"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
 
 
 def create_review(
@@ -95,6 +134,7 @@ def create_review(
     memory_status: str,
     memory_warning: Optional[str],
 ) -> int:
+    """Insert a completed code review into SQLite and return its new ID."""
     created_at = utc_now_iso()
     status = "No Issues" if len(issues) == 0 else "Reviewed"
     conn = get_connection()
@@ -131,29 +171,24 @@ def create_review(
 
 
 def list_reviews(project_name: Optional[str] = None, limit: int = 50) -> list[dict[str, Any]]:
+    """Return recent reviews, optionally filtered by project name."""
     conn = get_connection()
     try:
+        base_query = (
+            "SELECT id, project_name, bank_id, language, issues_json, "
+            "status, memory_status, created_at FROM reviews"
+        )
         if project_name and project_name.strip():
             rows = conn.execute(
-                """
-                SELECT id, project_name, bank_id, language, issues_json, status, memory_status, created_at
-                FROM reviews
-                WHERE LOWER(project_name) = LOWER(?)
-                ORDER BY id DESC
-                LIMIT ?
-                """,
+                f"{base_query} WHERE LOWER(project_name) = LOWER(?) ORDER BY id DESC LIMIT ?",
                 (project_name.strip(), limit),
             ).fetchall()
         else:
             rows = conn.execute(
-                """
-                SELECT id, project_name, bank_id, language, issues_json, status, memory_status, created_at
-                FROM reviews
-                ORDER BY id DESC
-                LIMIT ?
-                """,
+                f"{base_query} ORDER BY id DESC LIMIT ?",
                 (limit,),
             ).fetchall()
+
         result: list[dict[str, Any]] = []
         for row in rows:
             issues = json.loads(row["issues_json"])
@@ -175,29 +210,18 @@ def list_reviews(project_name: Optional[str] = None, limit: int = 50) -> list[di
 
 
 def get_review_by_id(review_id: int) -> Optional[dict[str, Any]]:
+    """Fetch a single review and all feedbacks attached to it."""
     conn = get_connection()
     try:
         row = conn.execute("SELECT * FROM reviews WHERE id = ?", (review_id,)).fetchone()
         if row is None:
             return None
+
         feedback_rows = conn.execute(
             "SELECT * FROM feedbacks WHERE review_id = ? ORDER BY id ASC",
             (review_id,),
         ).fetchall()
-        feedbacks = [
-            {
-                "id": fb["id"],
-                "review_id": fb["review_id"],
-                "issue_index": fb["issue_index"],
-                "issue_title": fb["issue_title"],
-                "action": fb["action"],
-                "explanation": fb["explanation"],
-                "memory_saved": bool(fb["memory_saved"]),
-                "memory_error": fb["memory_error"],
-                "created_at": fb["created_at"],
-            }
-            for fb in feedback_rows
-        ]
+
         return {
             "id": row["id"],
             "project_name": row["project_name"],
@@ -213,7 +237,7 @@ def get_review_by_id(review_id: int) -> Optional[dict[str, Any]]:
             "memory_warning": row["memory_warning"],
             "status": row["status"],
             "created_at": row["created_at"],
-            "feedbacks": feedbacks,
+            "feedbacks": [_row_to_feedback(fb) for fb in feedback_rows],
         }
     finally:
         conn.close()
@@ -228,6 +252,7 @@ def create_feedback(
     memory_saved: bool,
     memory_error: Optional[str],
 ) -> dict[str, Any]:
+    """Save a developer feedback record and update the parent review's status."""
     created_at = utc_now_iso()
     conn = get_connection()
     try:
@@ -255,9 +280,8 @@ def create_feedback(
             (review_id,),
         )
         conn.commit()
-        feedback_id = int(cursor.lastrowid)
         return {
-            "id": feedback_id,
+            "id": int(cursor.lastrowid),
             "review_id": review_id,
             "issue_index": issue_index,
             "issue_title": issue_title,
@@ -272,6 +296,7 @@ def create_feedback(
 
 
 def count_similar_feedback(project_name: str, issue_title: str, action: str) -> int:
+    """Count prior feedback records with the same project, issue title, and action."""
     conn = get_connection()
     try:
         row = conn.execute(
@@ -298,6 +323,7 @@ def create_standard(
     memory_saved: bool,
     memory_error: Optional[str],
 ) -> dict[str, Any]:
+    """Insert a new team coding standard record into SQLite."""
     now = utc_now_iso()
     conn = get_connection()
     try:
@@ -321,9 +347,8 @@ def create_standard(
             ),
         )
         conn.commit()
-        standard_id = int(cursor.lastrowid)
         return {
-            "id": standard_id,
+            "id": int(cursor.lastrowid),
             "project_name": project_name,
             "bank_id": bank_id,
             "category": category,
@@ -344,12 +369,14 @@ def update_standard(
     memory_saved: bool,
     memory_error: Optional[str],
 ) -> Optional[dict[str, Any]]:
+    """Update an existing team coding standard in SQLite, or return None if missing."""
     now = utc_now_iso()
     conn = get_connection()
     try:
         existing = conn.execute("SELECT * FROM standards WHERE id = ?", (standard_id,)).fetchone()
         if existing is None:
             return None
+
         conn.execute(
             """
             UPDATE standards
@@ -375,38 +402,23 @@ def update_standard(
 
 
 def list_standards(project_name: Optional[str] = None) -> list[dict[str, Any]]:
+    """List saved team standards, optionally filtered by project name."""
     conn = get_connection()
     try:
         if project_name and project_name.strip():
             rows = conn.execute(
-                """
-                SELECT * FROM standards
-                WHERE LOWER(project_name) = LOWER(?)
-                ORDER BY id DESC
-                """,
+                "SELECT * FROM standards WHERE LOWER(project_name) = LOWER(?) ORDER BY id DESC",
                 (project_name.strip(),),
             ).fetchall()
         else:
             rows = conn.execute("SELECT * FROM standards ORDER BY id DESC").fetchall()
-        return [
-            {
-                "id": row["id"],
-                "project_name": row["project_name"],
-                "bank_id": row["bank_id"],
-                "category": row["category"],
-                "rule_text": row["rule_text"],
-                "memory_saved": bool(row["memory_saved"]),
-                "memory_error": row["memory_error"],
-                "created_at": row["created_at"],
-                "updated_at": row["updated_at"],
-            }
-            for row in rows
-        ]
+        return [_row_to_standard(row) for row in rows]
     finally:
         conn.close()
 
 
 def get_dashboard_metrics() -> dict[str, Any]:
+    """Compute total reviews and total issues across all SQLite review rows."""
     conn = get_connection()
     try:
         rows = conn.execute("SELECT issues_json FROM reviews").fetchall()
@@ -421,6 +433,7 @@ def get_dashboard_metrics() -> dict[str, Any]:
 
 
 def list_distinct_bank_ids() -> list[str]:
+    """Collect every unique Hindsight bank ID referenced in SQLite."""
     conn = get_connection()
     try:
         rows = conn.execute(

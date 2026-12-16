@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createStandard, fetchStandards, updateStandard } from '../services/api';
 
+// Clickable starter rules that prefill the form inputs without saving anything automatically.
 const EXAMPLE_RULES = [
   { category: 'Readability', text: 'Prefer readable and simple code.' },
   { category: 'Naming', text: 'Use meaningful variable names.' },
@@ -10,6 +11,7 @@ const EXAMPLE_RULES = [
   { category: 'Architecture', text: "Follow the project's existing architecture." },
 ];
 
+// Team Standards page for adding, updating, and viewing coding standards stored in Hindsight.
 export default function TeamStandardsPage({ defaultProjectName, onProjectNameChange }) {
   const initialProjectRef = useRef((defaultProjectName || 'default').trim() || 'default');
   const [projectName, setProjectName] = useState(defaultProjectName || 'default');
@@ -20,6 +22,8 @@ export default function TeamStandardsPage({ defaultProjectName, onProjectNameCha
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [statusMessage, setStatusMessage] = useState(null);
+
+  // Inline edit state for modifying an existing standard.
   const [editingId, setEditingId] = useState(null);
   const [editCategory, setEditCategory] = useState('');
   const [editRuleText, setEditRuleText] = useState('');
@@ -38,6 +42,7 @@ export default function TeamStandardsPage({ defaultProjectName, onProjectNameCha
     }
   }
 
+  // Load standards once on initial mount using the project name active when this tab opened.
   useEffect(() => {
     let cancelled = false;
     fetchStandards(initialProjectRef.current)
@@ -82,17 +87,17 @@ export default function TeamStandardsPage({ defaultProjectName, onProjectNameCha
         rule_text: ruleText.trim(),
       });
       setRuleText('');
-      if (created.memory_saved) {
-        setStatusMessage({
-          type: 'success',
-          text: `Standard saved and retained in Hindsight bank ${created.bank_id}.`,
-        });
-      } else {
-        setStatusMessage({
-          type: 'warning',
-          text: `Standard recorded locally, but Hindsight retain failed: ${created.memory_error || 'Unknown error'}`,
-        });
-      }
+      setStatusMessage(
+        created.memory_saved
+          ? {
+              type: 'success',
+              text: `Standard saved and retained in Hindsight bank ${created.bank_id}.`,
+            }
+          : {
+              type: 'warning',
+              text: `Standard recorded locally, but Hindsight retain failed: ${created.memory_error || 'Unknown error'}`,
+            }
+      );
       await loadStandards(cleanProject);
     } catch (err) {
       setError(err.message);
@@ -114,17 +119,17 @@ export default function TeamStandardsPage({ defaultProjectName, onProjectNameCha
         rule_text: editRuleText.trim(),
       });
       setEditingId(null);
-      if (updated.memory_saved) {
-        setStatusMessage({
-          type: 'success',
-          text: `Updated standard retained in Hindsight bank ${updated.bank_id}.`,
-        });
-      } else {
-        setStatusMessage({
-          type: 'warning',
-          text: `Updated locally, but Hindsight retain failed: ${updated.memory_error || 'Unknown error'}`,
-        });
-      }
+      setStatusMessage(
+        updated.memory_saved
+          ? {
+              type: 'success',
+              text: `Updated standard retained in Hindsight bank ${updated.bank_id}.`,
+            }
+          : {
+              type: 'warning',
+              text: `Updated locally, but Hindsight retain failed: ${updated.memory_error || 'Unknown error'}`,
+            }
+      );
       await loadStandards(projectName);
     } catch (err) {
       setError(err.message);
@@ -165,6 +170,7 @@ export default function TeamStandardsPage({ defaultProjectName, onProjectNameCha
         </div>
       )}
 
+      {/* Add new coding standard form */}
       <form className="card" onSubmit={handleAddStandard}>
         <h2 className="card-title">Add Coding Standard</h2>
 
@@ -244,8 +250,11 @@ export default function TeamStandardsPage({ defaultProjectName, onProjectNameCha
         </button>
       </form>
 
+      {/* Standards recorded in SQLite along with their Hindsight save confirmation */}
       <div className="card" style={{ marginTop: '16px' }}>
-        <h2 className="card-title">Configured Standards ({standardsData ? standardsData.standards.length : 0})</h2>
+        <h2 className="card-title">
+          Configured Standards ({standardsData ? standardsData.standards.length : 0})
+        </h2>
         {loading ? (
           <div className="empty-state">Loading standards...</div>
         ) : !standardsData || standardsData.standards.length === 0 ? (
@@ -333,25 +342,28 @@ export default function TeamStandardsPage({ defaultProjectName, onProjectNameCha
         )}
       </div>
 
-      {standardsData && standardsData.hindsight_memories && standardsData.hindsight_memories.length > 0 && (
-        <div className="card" style={{ marginTop: '16px' }}>
-          <h2 className="card-title">
-            Hindsight Stored Standards ({standardsData.hindsight_memories.length})
-          </h2>
-          {standardsData.hindsight_memories.map((mem, idx) => (
-            <div className="memory-card" key={mem.id || idx}>
-              <div style={{ fontSize: '13px', color: 'var(--text-primary)' }}>{mem.text}</div>
-              <div className="memory-tags">
-                {(mem.tags || []).map((tag) => (
-                  <span key={tag} className="badge badge-neutral">
-                    #{tag}
-                  </span>
-                ))}
+      {/* Live Hindsight memories tagged as coding-standard */}
+      {standardsData &&
+        standardsData.hindsight_memories &&
+        standardsData.hindsight_memories.length > 0 && (
+          <div className="card" style={{ marginTop: '16px' }}>
+            <h2 className="card-title">
+              Hindsight Stored Standards ({standardsData.hindsight_memories.length})
+            </h2>
+            {standardsData.hindsight_memories.map((mem, idx) => (
+              <div className="memory-card" key={mem.id || idx}>
+                <div style={{ fontSize: '13px', color: 'var(--text-primary)' }}>{mem.text}</div>
+                <div className="memory-tags">
+                  {(mem.tags || []).map((tag) => (
+                    <span key={tag} className="badge badge-neutral">
+                      #{tag}
+                    </span>
+                  ))}
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
-      )}
+            ))}
+          </div>
+        )}
     </div>
   );
 }

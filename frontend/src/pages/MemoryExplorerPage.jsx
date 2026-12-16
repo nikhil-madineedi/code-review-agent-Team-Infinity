@@ -6,6 +6,7 @@ function formatDate(isoStr) {
   return new Date(isoStr).toLocaleString();
 }
 
+// Memory Explorer page for inspecting retained Hindsight memories, reflection summaries, and semantic search.
 export default function MemoryExplorerPage({ defaultProjectName, onProjectNameChange }) {
   const initialProjectRef = useRef((defaultProjectName || 'default').trim() || 'default');
   const [projectName, setProjectName] = useState(defaultProjectName || 'default');
@@ -35,6 +36,7 @@ export default function MemoryExplorerPage({ defaultProjectName, onProjectNameCh
     }
   }
 
+  // Fetch initial memories once on mount without double-fetching when projectName changes in parent state.
   useEffect(() => {
     let cancelled = false;
     fetchMemories({
@@ -62,6 +64,7 @@ export default function MemoryExplorerPage({ defaultProjectName, onProjectNameCh
     };
   }, []);
 
+  // Run semantic search (Hindsight Recall) or fall back to listing all memories when query is blank.
   async function handleSemanticSearch(e) {
     e.preventDefault();
     const cleanProject = projectName.trim() || 'default';
@@ -101,6 +104,7 @@ export default function MemoryExplorerPage({ defaultProjectName, onProjectNameCh
         {data && <span className="badge badge-neutral mono">Bank: {data.bank_id}</span>}
       </div>
 
+      {/* Project selector, memory type filter, and semantic search bar */}
       <form className="card" onSubmit={handleSemanticSearch}>
         <div className="form-grid">
           <div className="field-group" style={{ marginBottom: 0 }}>
@@ -185,6 +189,7 @@ export default function MemoryExplorerPage({ defaultProjectName, onProjectNameCh
         </div>
       )}
 
+      {/* Hindsight Reflection synthesis card */}
       {data && data.reflection_summary && (
         <div className="card" style={{ marginTop: '16px' }}>
           <h2 className="card-title">Hindsight Reflection Summary</h2>
@@ -194,6 +199,7 @@ export default function MemoryExplorerPage({ defaultProjectName, onProjectNameCh
         </div>
       )}
 
+      {/* List of stored or recalled Hindsight memories */}
       <div className="card" style={{ marginTop: '16px' }}>
         <div className="issue-header">
           <h2 className="card-title" style={{ marginBottom: 0 }}>

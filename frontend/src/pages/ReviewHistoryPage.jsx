@@ -7,6 +7,7 @@ function formatDate(isoStr) {
   return new Date(isoStr).toLocaleString();
 }
 
+// Displays past code reviews stored in SQLite and opens any review in full detail.
 export default function ReviewHistoryPage({ selectedReviewId, onSelectReviewId }) {
   const [projectFilter, setProjectFilter] = useState('');
   const [reviews, setReviews] = useState([]);
@@ -28,6 +29,7 @@ export default function ReviewHistoryPage({ selectedReviewId, onSelectReviewId }
     }
   }
 
+  // Open a review directly from the history table without triggering the parent selectedReviewId effect.
   async function openReview(reviewId) {
     setDetailLoading(true);
     setError(null);
@@ -41,6 +43,7 @@ export default function ReviewHistoryPage({ selectedReviewId, onSelectReviewId }
     }
   }
 
+  // Load the review list once when the Review History page mounts.
   useEffect(() => {
     let cancelled = false;
     fetchReviewHistory()
@@ -65,6 +68,7 @@ export default function ReviewHistoryPage({ selectedReviewId, onSelectReviewId }
     };
   }, []);
 
+  // Load a specific review when navigated here from the Dashboard's Recent Reviews table.
   useEffect(() => {
     if (!selectedReviewId) {
       return;
@@ -142,6 +146,7 @@ export default function ReviewHistoryPage({ selectedReviewId, onSelectReviewId }
         </div>
       )}
 
+      {/* Detailed view of a single selected review */}
       {selectedReview && !detailLoading ? (
         <div>
           <div className="card">
@@ -156,7 +161,10 @@ export default function ReviewHistoryPage({ selectedReviewId, onSelectReviewId }
               </div>
               <span className="badge badge-neutral mono">Bank: {selectedReview.bank_id}</span>
             </div>
-            <pre className="code-block" style={{ marginTop: '10px', maxHeight: '320px', overflowY: 'auto' }}>
+            <pre
+              className="code-block"
+              style={{ marginTop: '10px', maxHeight: '320px', overflowY: 'auto' }}
+            >
               {selectedReview.code}
             </pre>
           </div>
@@ -167,6 +175,7 @@ export default function ReviewHistoryPage({ selectedReviewId, onSelectReviewId }
           />
         </div>
       ) : (
+        /* Review list table with project filter */
         !detailLoading && (
           <div className="card">
             <div className="btn-row" style={{ marginBottom: '14px' }}>

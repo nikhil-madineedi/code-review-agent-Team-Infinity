@@ -4,6 +4,7 @@ import { submitCodeReview } from '../services/api';
 
 const LANGUAGES = ['Python', 'Java', 'JavaScript', 'C', 'C++'];
 
+// Sample snippet with both formatting and security issues for quick testing.
 const SAMPLE_PYTHON = `def calculate_discount(price,user_type):
     if user_type=="vip":
         return price*0.8
@@ -15,6 +16,7 @@ def get_user(conn, user_id):
     return conn.execute(query).fetchone()
 `;
 
+// Code submission page where developers pick a project/language, paste code, and submit for AI review.
 export default function CodeReviewPage({ defaultProjectName, onProjectNameChange }) {
   const [projectName, setProjectName] = useState(defaultProjectName || 'default');
   const [language, setLanguage] = useState('Python');
@@ -23,6 +25,7 @@ export default function CodeReviewPage({ defaultProjectName, onProjectNameChange
   const [error, setError] = useState(null);
   const [review, setReview] = useState(null);
 
+  // Send code to POST /api/reviews and store the returned review + retrieved memories.
   async function handleSubmit(e) {
     e.preventDefault();
     if (!projectName.trim()) {
@@ -54,6 +57,7 @@ export default function CodeReviewPage({ defaultProjectName, onProjectNameChange
     }
   }
 
+  // Update the visible review state immediately when a developer saves feedback on an issue.
   function handleFeedbackRecorded(newFeedback) {
     setReview((prev) => {
       if (!prev) return prev;
@@ -88,6 +92,7 @@ export default function CodeReviewPage({ defaultProjectName, onProjectNameChange
         </button>
       </div>
 
+      {/* Code submission form */}
       <form className="card" onSubmit={handleSubmit}>
         <div className="form-grid">
           <div className="field-group" style={{ marginBottom: 0 }}>
@@ -164,6 +169,7 @@ export default function CodeReviewPage({ defaultProjectName, onProjectNameChange
         </div>
       </form>
 
+      {/* Retrieved Hindsight context, AI review summary, and issue feedback controls */}
       <ReviewResults review={review} onFeedbackRecorded={handleFeedbackRecorded} />
     </div>
   );

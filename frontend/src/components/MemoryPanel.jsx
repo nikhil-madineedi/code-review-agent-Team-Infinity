@@ -1,3 +1,4 @@
+// Displays which Hindsight memories and reflection summary were retrieved for a code review.
 export default function MemoryPanel({
   bankId,
   memories,
@@ -23,18 +24,21 @@ export default function MemoryPanel({
         </div>
       </div>
 
+      {/* Show a clear warning whenever Hindsight could not be reached */}
       {memoryWarning && (
         <div className="alert alert-warning" style={{ marginTop: '12px', marginBottom: 0 }}>
           <strong>Hindsight Warning:</strong> {memoryWarning}
         </div>
       )}
 
+      {/* Show Hindsight's synthesized reflection if available */}
       {reflectionSummary && (
         <div className="alert alert-info" style={{ marginTop: '12px', marginBottom: 0 }}>
           <strong>Hindsight Reflection:</strong> {reflectionSummary}
         </div>
       )}
 
+      {/* List each retrieved memory unit along with tags and why it was useful */}
       {memories && memories.length > 0 ? (
         <div style={{ marginTop: '12px' }}>
           <div className="field-label" style={{ marginBottom: '6px' }}>

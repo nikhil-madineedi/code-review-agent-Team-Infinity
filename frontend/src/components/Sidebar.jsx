@@ -1,3 +1,4 @@
+// Navigation items shown in the left sidebar.
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'review', label: 'Code Review' },
@@ -6,6 +7,7 @@ const NAV_ITEMS = [
   { id: 'history', label: 'Review History' },
 ];
 
+// Simple inline SVG icons so we don't need an external icon library.
 function NavIcon({ id }) {
   if (id === 'dashboard') {
     return (
@@ -50,6 +52,7 @@ function NavIcon({ id }) {
   );
 }
 
+// Left navigation sidebar with live Groq and Hindsight connection indicators.
 export default function Sidebar({ activePage, onNavigate, isOpen, onClose, health }) {
   const groqOk = Boolean(health && health.groq_configured);
   const hindsightOk = Boolean(health && health.hindsight_connected);
@@ -88,6 +91,7 @@ export default function Sidebar({ activePage, onNavigate, isOpen, onClose, healt
         ))}
       </nav>
 
+      {/* Live backend status summary from /api/health */}
       <div className="sidebar-status">
         <div className="status-row">
           <span>Groq AI</span>

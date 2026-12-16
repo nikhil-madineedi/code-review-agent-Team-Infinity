@@ -7,6 +7,7 @@ import ReviewHistoryPage from './pages/ReviewHistoryPage';
 import TeamStandardsPage from './pages/TeamStandardsPage';
 import { fetchHealth } from './services/api';
 
+// Root application shell managing sidebar navigation and shared project context.
 export default function App() {
   const [activePage, setActivePage] = useState('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -14,12 +15,14 @@ export default function App() {
   const [sharedProjectName, setSharedProjectName] = useState('default');
   const [selectedReviewId, setSelectedReviewId] = useState(null);
 
+  // Refresh backend health indicators whenever the user switches pages.
   useEffect(() => {
     fetchHealth()
       .then((data) => setHealth(data))
       .catch(() => setHealth(null));
   }, [activePage]);
 
+  // Open a specific review directly inside Review History when clicked from the Dashboard.
   function handleOpenReviewFromDashboard(reviewId) {
     setSelectedReviewId(reviewId);
     setActivePage('history');
@@ -27,6 +30,7 @@ export default function App() {
 
   return (
     <div className="app-layout">
+      {/* Mobile-only top bar with hamburger toggle */}
       <div className="mobile-topbar">
         <strong style={{ fontSize: '15px' }}>CodeMind AI</strong>
         <button

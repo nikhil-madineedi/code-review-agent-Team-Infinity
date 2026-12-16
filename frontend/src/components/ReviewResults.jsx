@@ -5,6 +5,153 @@ import SeverityBadge from './SeverityBadge';
 
 const FEEDBACK_ACTIONS = ['Accept', 'Reject', 'Not relevant', 'Already handled'];
 
+// Group recorded feedback rows by issue_index for quick lookup while rendering cards.
+function groupFeedbacksByIssue(feedbacks) {
+  const grouped = {};
+  (feedbacks || []).forEach((fb) => {
+    if (!grouped[fb.issue_index]) {
+      grouped[fb.issue_index] = [];
+    }
+    grouped[fb.issue_index].push(fb);
+  });
+  return grouped;
+}
+
+// Renders one AI finding card along with its developer feedback controls.
+function IssueCard({
+  issue,
+  index,
+  selectedAction,
+  explanation,
+  isSubmitting,
+  latestResult,
+  errorMsg,
+  savedHistory,
+  onSelectAction,
+  onExplanationChange,
+  onSave,
+}) {
+  return (
+    <div className="issue-card">
+      <div className="issue-header">
+        <div className="issue-title">
+          {index + 1}. {issue.title}
+        </div>
+        <div className="issue-meta">
+          {issue.category && <span className="badge badge-neutral">{issue.category}</span>}
+          <SeverityBadge severity={issue.severity} />
+        </div>
+      </div>
+
+      <div className="issue-section">
+        <strong>Explanation:</strong> {issue.explanation}
+      </div>
+
+      {issue.snippet_or_line && (
+        <div className="issue-section">
+          <strong>Location / Snippet:</strong>
+          <pre className="code-block">{issue.snippet_or_line}</pre>
+        </div>
+      )}
+
+      <div className="issue-section">
+        <strong>Suggested Improvement:</strong>
+        <pre className="code-block">{issue.suggested_improvement}</pre>
+      </div>
+
+      <div className="issue-section">
+        <strong>Reason for Suggestion:</strong> {issue.reason}
+      </div>
+
+      {/* Developer feedback section used to teach Hindsight across future reviews */}
+      <div className="feedback-box">
+        <div className="field-label" style={{ marginBottom: '8px' }}>
+          Developer Feedback (teaches Hindsight for future reviews)
+        </div>
+        <div className="feedback-actions">
+          {FEEDBACK_ACTIONS.map((action) => (
+            <button
+              key={action}
+              type="button"
+              className={`feedback-chip ${selectedAction === action ? 'selected' : ''}`}
+              onClick={() => onSelectAction(action)}
+            >
+              {action}
+            </button>
+          ))}
+        </div>
+
+        <div className="field-group" style={{ marginBottom: '10px' }}>
+          <input
+            type="text"
+            className="input"
+            placeholder="Optional explanation (e.g., We use Black formatting and do not want manual formatting suggestions)"
+            value={explanation}
+            onChange={(e) => onExplanationChange(e.target.value)}
+          />
+        </div>
+
+        <div className="btn-row">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={isSubmitting}
+            onClick={onSave}
+          >
+            {isSubmitting ? 'Saving Feedback...' : 'Save Feedback to Hindsight'}
+          </button>
+        </div>
+
+        {errorMsg && (
+          <div className="alert alert-danger" style={{ marginTop: '10px', marginBottom: 0 }}>
+            {errorMsg}
+          </div>
+        )}
+
+        {latestResult && (
+          <div
+            className={`alert ${latestResult.memory_saved ? 'alert-success' : 'alert-warning'}`}
+            style={{ marginTop: '10px', marginBottom: 0 }}
+          >
+            {latestResult.memory_saved ? (
+              <span>
+                Feedback recorded and retained in Hindsight bank{' '}
+                <span className="mono">{latestResult.bank_id}</span>.
+                {latestResult.repeated_pattern_retained
+                  ? ' Repeated pattern was also flagged in Hindsight.'
+                  : ''}
+              </span>
+            ) : (
+              <span>
+                Feedback saved locally in SQLite, but Hindsight retain failed:{' '}
+                {latestResult.memory_error || 'Unknown Hindsight error.'}
+              </span>
+            )}
+          </div>
+        )}
+
+        {savedHistory.length > 0 && (
+          <div style={{ marginTop: '10px', fontSize: '12px', color: 'var(--text-secondary)' }}>
+            <strong>Recorded Feedback History:</strong>
+            {savedHistory.map((fb) => (
+              <div key={fb.id} style={{ marginTop: '4px' }}>
+                <span className="badge badge-neutral" style={{ marginRight: '6px' }}>
+                  {fb.action}
+                </span>
+                <span>{fb.explanation || 'No explanation'}</span>
+                <span style={{ marginLeft: '8px', color: 'var(--text-muted)' }}>
+                  ({fb.memory_saved ? 'Saved in Hindsight' : 'Not saved in Hindsight'})
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Displays Hindsight context, overall review summary, and all issue cards for a review.
 export default function ReviewResults({ review, onFeedbackRecorded }) {
   const [selectedActions, setSelectedActions] = useState({});
   const [explanations, setExplanations] = useState({});
@@ -16,13 +163,7 @@ export default function ReviewResults({ review, onFeedbackRecorded }) {
     return null;
   }
 
-  const existingFeedbacksByIndex = {};
-  (review.feedbacks || []).forEach((fb) => {
-    if (!existingFeedbacksByIndex[fb.issue_index]) {
-      existingFeedbacksByIndex[fb.issue_index] = [];
-    }
-    existingFeedbacksByIndex[fb.issue_index].push(fb);
-  });
+  const existingFeedbacksByIndex = groupFeedbacksByIssue(review.feedbacks);
 
   async function handleSaveFeedback(issueIndex) {
     const action = selectedActions[issueIndex];
@@ -74,9 +215,7 @@ export default function ReviewResults({ review, onFeedbackRecorded }) {
             </span>
           </div>
           <span
-            className={`badge ${
-              review.issues.length === 0 ? 'badge-success' : 'badge-accent'
-            }`}
+            className={`badge ${review.issues.length === 0 ? 'badge-success' : 'badge-accent'}`}
           >
             {review.issues.length} {review.issues.length === 1 ? 'Issue' : 'Issues'} Found
           </span>
@@ -92,139 +231,26 @@ export default function ReviewResults({ review, onFeedbackRecorded }) {
           </div>
         ) : (
           <div>
-            {review.issues.map((issue, idx) => {
-              const savedList = existingFeedbacksByIndex[idx] || [];
-              const latestResult = feedbackResults[idx];
-              const errorMsg = feedbackErrors[idx];
-
-              return (
-                <div className="issue-card" key={idx}>
-                  <div className="issue-header">
-                    <div className="issue-title">
-                      {idx + 1}. {issue.title}
-                    </div>
-                    <div className="issue-meta">
-                      {issue.category && (
-                        <span className="badge badge-neutral">{issue.category}</span>
-                      )}
-                      <SeverityBadge severity={issue.severity} />
-                    </div>
-                  </div>
-
-                  <div className="issue-section">
-                    <strong>Explanation:</strong> {issue.explanation}
-                  </div>
-
-                  {issue.snippet_or_line && (
-                    <div className="issue-section">
-                      <strong>Location / Snippet:</strong>
-                      <pre className="code-block">{issue.snippet_or_line}</pre>
-                    </div>
-                  )}
-
-                  <div className="issue-section">
-                    <strong>Suggested Improvement:</strong>
-                    <pre className="code-block">{issue.suggested_improvement}</pre>
-                  </div>
-
-                  <div className="issue-section">
-                    <strong>Reason for Suggestion:</strong> {issue.reason}
-                  </div>
-
-                  <div className="feedback-box">
-                    <div className="field-label" style={{ marginBottom: '8px' }}>
-                      Developer Feedback (teaches Hindsight for future reviews)
-                    </div>
-                    <div className="feedback-actions">
-                      {FEEDBACK_ACTIONS.map((action) => (
-                        <button
-                          key={action}
-                          type="button"
-                          className={`feedback-chip ${
-                            selectedActions[idx] === action ? 'selected' : ''
-                          }`}
-                          onClick={() =>
-                            setSelectedActions((prev) => ({ ...prev, [idx]: action }))
-                          }
-                        >
-                          {action}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="field-group" style={{ marginBottom: '10px' }}>
-                      <input
-                        type="text"
-                        className="input"
-                        placeholder="Optional explanation (e.g., We use Black formatting and do not want manual formatting suggestions)"
-                        value={explanations[idx] || ''}
-                        onChange={(e) =>
-                          setExplanations((prev) => ({ ...prev, [idx]: e.target.value }))
-                        }
-                      />
-                    </div>
-
-                    <div className="btn-row">
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        disabled={submittingIndex === idx}
-                        onClick={() => handleSaveFeedback(idx)}
-                      >
-                        {submittingIndex === idx ? 'Saving Feedback...' : 'Save Feedback to Hindsight'}
-                      </button>
-                    </div>
-
-                    {errorMsg && (
-                      <div className="alert alert-danger" style={{ marginTop: '10px', marginBottom: 0 }}>
-                        {errorMsg}
-                      </div>
-                    )}
-
-                    {latestResult && (
-                      <div
-                        className={`alert ${
-                          latestResult.memory_saved ? 'alert-success' : 'alert-warning'
-                        }`}
-                        style={{ marginTop: '10px', marginBottom: 0 }}
-                      >
-                        {latestResult.memory_saved ? (
-                          <span>
-                            Feedback recorded and retained in Hindsight bank{' '}
-                            <span className="mono">{latestResult.bank_id}</span>.
-                            {latestResult.repeated_pattern_retained
-                              ? ' Repeated pattern was also flagged in Hindsight.'
-                              : ''}
-                          </span>
-                        ) : (
-                          <span>
-                            Feedback saved locally in SQLite, but Hindsight retain failed:{' '}
-                            {latestResult.memory_error || 'Unknown Hindsight error.'}
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    {savedList.length > 0 && (
-                      <div style={{ marginTop: '10px', fontSize: '12px', color: 'var(--text-secondary)' }}>
-                        <strong>Recorded Feedback History:</strong>
-                        {savedList.map((fb) => (
-                          <div key={fb.id} style={{ marginTop: '4px' }}>
-                            <span className="badge badge-neutral" style={{ marginRight: '6px' }}>
-                              {fb.action}
-                            </span>
-                            <span>{fb.explanation || 'No explanation'}</span>
-                            <span style={{ marginLeft: '8px', color: 'var(--text-muted)' }}>
-                              ({fb.memory_saved ? 'Saved in Hindsight' : 'Not saved in Hindsight'})
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+            {review.issues.map((issue, idx) => (
+              <IssueCard
+                key={idx}
+                issue={issue}
+                index={idx}
+                selectedAction={selectedActions[idx]}
+                explanation={explanations[idx] || ''}
+                isSubmitting={submittingIndex === idx}
+                latestResult={feedbackResults[idx]}
+                errorMsg={feedbackErrors[idx]}
+                savedHistory={existingFeedbacksByIndex[idx] || []}
+                onSelectAction={(action) =>
+                  setSelectedActions((prev) => ({ ...prev, [idx]: action }))
+                }
+                onExplanationChange={(text) =>
+                  setExplanations((prev) => ({ ...prev, [idx]: text }))
+                }
+                onSave={() => handleSaveFeedback(idx)}
+              />
+            ))}
           </div>
         )}
       </div>
